@@ -37,8 +37,35 @@ internal sealed class Parking : IDisposable
     {
         if (parked.ContainsKey(h) || !GetWindowRect(h, out var r)) return;
         parked[h] = new Spot(r.Left, r.Top, monitor);
-        SetWindowPos(h, IntPtr.Zero, r.Left, ParkY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(h, IntPtr.Zero, ParkX(r, monitor), ParkY, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         Save();
+    }
+
+    /// <summary>
+    /// Where to park horizontally so the window stays nearest its own monitor. With a taskbar on every monitor, Windows
+    /// shows a window's button on the monitor nearest to it, and that holds while it's parked. Straight below its spot,
+    /// a maximized window hangs 8 px past the monitor's side edges, so it's as near the neighbour as its own monitor;
+    /// Windows breaks that tie toward the main monitor and the button left the side monitor's taskbar.
+    /// </summary>
+    static int ParkX(RECT r, string monitor)
+    {
+        var screen = Screen.AllScreens.FirstOrDefault(s => s.DeviceName == monitor);
+        if (screen == null) return r.Left;
+        var b = screen.Bounds;
+        int w = r.Width, y = ParkY;
+        const int Gap = 16; // stay clearly away from a neighbour's edge (touching still counts as a tie)
+        var candidates = new List<int> { r.Left };
+        if (w <= b.Width - 2 * Gap) candidates.Add(Math.Clamp(r.Left, b.Left + Gap, b.Right - Gap - w));
+        candidates.Add(b.Right - Gap - w);       // overflow to the left (a monitor at the left edge of the layout)
+        candidates.Add(b.Left + Gap);            // overflow to the right (a monitor at the right edge)
+        candidates.Add(b.Left + (b.Width - w) / 2);
+
+        foreach (var x in candidates)
+        {
+            var rc = new RECT { Left = x, Top = y, Right = x + w, Bottom = y + r.Height };
+            if (WindowTracker.GetMonitor(MonitorFromRect(ref rc, MONITOR_DEFAULTTONEAREST)).Device == monitor) return x;
+        }
+        return r.Left; // e.g. a maximized window on a middle monitor: no spot is nearer to it than to both neighbours
     }
 
     /// <summary>Put a parked window back where it was. Returns false if it wasn't parked.</summary>
