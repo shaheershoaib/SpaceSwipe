@@ -135,6 +135,32 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr token, int cls, out int value, int length, out int returned);
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 0x0008;
+    public const int TokenElevation = 20;
+
+    /// <summary>
+    /// True if the window belongs to an app running as administrator. While such a window has the focus, Windows doesn't
+    /// send the touchpad's raw input to SpaceSwipe (a normal app), so swipes stop working until another window is focused.
+    /// </summary>
+    public static bool RunsElevated(IntPtr h)
+    {
+        GetWindowThreadProcessId(h, out uint pid);
+        if (pid == 0) return false;
+        IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero) return false;
+        try
+        {
+            // A normal app can't open an elevated app's token at all.
+            if (!OpenProcessToken(process, TOKEN_QUERY, out IntPtr token)) return true;
+            try { return GetTokenInformation(token, TokenElevation, out int elevated, 4, out _) && elevated != 0; }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
+    }
     [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, ref ANIMATIONINFO info, uint winIni);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);

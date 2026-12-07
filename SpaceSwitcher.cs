@@ -159,7 +159,7 @@ internal sealed class SpaceSwitcher(WindowTracker tracker, SlideOverlay overlay,
             var ctx = Context.Capture(tracker, mon);
             foreach (var w in ctx.Present.Values.Where(w => w.IsShowing).OrderBy(w => w.Z))
                 parking.Park(w.Hwnd, ctx.Mon.Device);
-            Focus(IsWindow(window) ? window : tracker.TopWindowOn(ctx.Mon.Device));
+            Focus(IsWindow(window) ? window : tracker.TopWindowOn(ctx.Mon.Device, h => !RunsElevated(h)));
             RefreshDesktopCacheSoon(ctx.Mon);
         }
         catch (Exception ex) { Log.Write("activate desktop window failed: " + ex); }
@@ -237,7 +237,8 @@ internal sealed class SpaceSwitcher(WindowTracker tracker, SlideOverlay overlay,
                 parking.Park(w.Hwnd, ctx.Mon.Device);
                 parkedNow.Add(w.Hwnd);
             }
-            var next = tracker.TopWindowOn(ctx.Mon.Device);
+            // Skip apps running as administrator (e.g. a fan-control widget): focusing one would stop the swipes.
+            var next = tracker.TopWindowOn(ctx.Mon.Device, h => !RunsElevated(h));
             Focus(next != IntPtr.Zero ? next : GetShellWindow());
             RefreshDesktopCacheSoon(ctx.Mon);
             return false;
