@@ -10,6 +10,93 @@ namespace SpaceSwipe;
 /// </summary>
 internal static class SelfTest
 {
+    public static int DesktopFocus(string reportPath)
+    {
+        var report = new List<string>();
+        bool passed = true;
+        foreach (bool minimize in new[] { false, true })
+        {
+            string action = minimize ? "minimize" : "close";
+            using var parking = new Parking();
+            var tracker = new WindowTracker { Parking = parking };
+            using var space = new Form { Text = "SpaceSwipe test space", WindowState = FormWindowState.Maximized };
+            using var window = new Form { Text = "SpaceSwipe test desktop window", Size = new Size(460, 280) };
+            space.Show();
+            window.Show();
+            var windowHandle = window.Handle;
+            var spaceHandle = space.Handle;
+            SpaceSwitcher.Focus(windowHandle);
+            Application.DoEvents();
+            if (GetForegroundWindow() != windowHandle)
+            {
+                report.Add($"{action}: setup failed to focus the desktop test window");
+                passed = false;
+                continue;
+            }
+
+            var monitor = WindowTracker.GetMonitor(MonitorFromWindow(spaceHandle, MONITOR_DEFAULTTONEAREST));
+            parking.Park(spaceHandle, monitor.Device);
+            bool sawParkedActivation = false;
+            WinEventProc capture = (_, _, hwnd, id, _, _, _) =>
+            {
+                if (id == 0 && hwnd == spaceHandle) sawParkedActivation = true;
+            };
+            var hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero,
+                capture, 0, 0, WINEVENT_OUTOFCONTEXT);
+            if (hook == IntPtr.Zero)
+            {
+                report.Add($"{action}: setup failed to observe foreground events");
+                passed = false;
+                continue;
+            }
+
+            try
+            {
+                if (minimize) window.WindowState = FormWindowState.Minimized;
+                else window.Close();
+                PumpForegroundEvents();
+
+                GetWindowRect(spaceHandle, out var rect);
+                bool stayedOffScreen = rect.Top >= SystemInformation.VirtualScreen.Bottom;
+                bool stayedParked = stayedOffScreen && parking.IsParked(spaceHandle);
+                bool focusedParkedSpace = GetForegroundWindow() == spaceHandle;
+                bool stayedOnDesktop = sawParkedActivation && stayedParked && !focusedParkedSpace;
+                report.Add($"{action}: selected parked space={sawParkedActivation}, stayed off-screen={stayedOffScreen}, " +
+                    $"still focused parked space={focusedParkedSpace}; {(stayedOnDesktop ? "PASS" : "FAIL")}");
+                passed &= stayedOnDesktop;
+
+                using var visible = new Form { Text = "SpaceSwipe test intentional switch", Size = new Size(350, 230) };
+                visible.Show();
+                SpaceSwitcher.Focus(visible.Handle);
+                Application.DoEvents();
+                SpaceSwitcher.Focus(spaceHandle);
+                PumpForegroundEvents();
+                GetWindowRect(spaceHandle, out rect);
+                bool restored = !parking.IsParked(spaceHandle) &&
+                    rect.Top < SystemInformation.VirtualScreen.Bottom && GetForegroundWindow() == spaceHandle;
+                report.Add($"{action}, then explicit activation: restored and focused={restored}; {(restored ? "PASS" : "FAIL")}");
+                passed &= restored;
+            }
+            finally
+            {
+                UnhookWinEvent(hook);
+                GC.KeepAlive(capture);
+            }
+        }
+        File.WriteAllLines(reportPath, report);
+        return passed ? 0 : 1;
+    }
+
+    static void PumpForegroundEvents()
+    {
+        var deadline = Environment.TickCount64 + 900;
+        while (Environment.TickCount64 < deadline)
+        {
+            Application.DoEvents();
+            Thread.Sleep(10);
+        }
+    }
+
     public static void Run(string outDir)
     {
         Directory.CreateDirectory(outDir);

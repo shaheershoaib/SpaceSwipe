@@ -52,6 +52,11 @@ internal static class Program
             SelfTest.Activation(args.Length > 1 ? args[1] : Path.Combine(Log.Dir, "selftest"));
             return;
         }
+        if (args.Length > 1 && args[0].Equals("--desktop-focus-test", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = SelfTest.DesktopFocus(args[1]);
+            return;
+        }
 
         if (args.Contains("--uninstall", StringComparer.OrdinalIgnoreCase))
         {
