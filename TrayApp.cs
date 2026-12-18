@@ -283,7 +283,7 @@ internal sealed class TrayContext : ApplicationContext
     readonly TouchpadGestures gestures = new();
     readonly MessageWindow msg = new();
     readonly SpaceSwitcher switcher;
-    readonly Parking parking = new();
+    readonly Parking parking;
     readonly NotifyIcon tray;
     OverviewForm? overview;
     readonly System.Windows.Forms.Timer touchTimer = new() { Interval = 50 };
@@ -292,6 +292,7 @@ internal sealed class TrayContext : ApplicationContext
     public TrayContext(Settings settings)
     {
         this.settings = settings;
+        parking = new Parking(tracker);
         // Never leave windows parked below the screen, even if something goes wrong.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {

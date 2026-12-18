@@ -64,6 +64,8 @@ internal sealed class WindowTracker
         "MultitaskingViewFrame", "ForegroundStaging", "Shell_InputSwitchTopLevelWindow", "TaskListThumbnailWnd",
     };
 
+    public static bool IsShellWindow(IntPtr h) => ShellClasses.Contains(ClassOf(h));
+
     public static MonitorDesc GetMonitor(IntPtr hmon)
     {
         var mi = new MONITORINFOEX { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFOEX>() };
@@ -92,7 +94,7 @@ internal sealed class WindowTracker
         if ((ex & WS_EX_TRANSPARENT) != 0) return false; // click-through overlays
         if (IsCloaked(h)) return false;                  // other virtual desktop / suspended UWP
         if (GetWindowTextLength(h) == 0) return false;
-        return !ShellClasses.Contains(ClassOf(h));
+        return !IsShellWindow(h);
     }
 
     WinKind Classify(IntPtr h, out string mon, out bool parked)

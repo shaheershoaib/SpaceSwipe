@@ -17,8 +17,9 @@ internal static class SelfTest
         foreach (bool minimize in new[] { false, true })
         {
             string action = minimize ? "minimize" : "close";
-            using var parking = new Parking();
-            var tracker = new WindowTracker { Parking = parking };
+            var tracker = new WindowTracker();
+            using var parking = new Parking(tracker);
+            tracker.Parking = parking;
             using var space = new Form { Text = "SpaceSwipe test space", WindowState = FormWindowState.Maximized };
             using var window = new Form { Text = "SpaceSwipe test desktop window", Size = new Size(460, 280) };
             space.Show();
