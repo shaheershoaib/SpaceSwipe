@@ -13,14 +13,20 @@ internal sealed class Parking : IDisposable
     sealed record Spot(int Left, int Top, string Monitor);
 
     readonly Dictionary<IntPtr, Spot> parked = new();
+    readonly WindowTracker tracker;
     readonly WinEventProc hookProc; // keep the delegate alive
     readonly IntPtr fgHook, minHook;
+    IntPtr foreground, foregroundMonitor, minimizing;
+    bool foregroundIsShell;
+    uint minimizeTime;
 
     static string StatePath => Path.Combine(Log.Dir, "parked.json");
 
-    public Parking()
+    public Parking(WindowTracker tracker)
     {
+        this.tracker = tracker;
         RecoverFromCrash();
+        TrackForeground(RootWindow(GetForegroundWindow()));
         hookProc = OnWinEvent;
         fgHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, hookProc, 0, 0, WINEVENT_OUTOFCONTEXT);
         minHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, IntPtr.Zero, hookProc, 0, 0, WINEVENT_OUTOFCONTEXT);
@@ -93,12 +99,52 @@ internal sealed class Parking : IDisposable
     void OnWinEvent(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (idObject != 0 || hwnd == IntPtr.Zero) return;
-        var root = GetAncestor(hwnd, GA_ROOT);
-        var h = parked.ContainsKey(hwnd) ? hwnd : parked.ContainsKey(root) ? root : IntPtr.Zero;
-        if (h == IntPtr.Zero) return;
-        // Activated via Alt+Tab / taskbar / Task View, or being minimized: bring it back on screen.
-        Log.Write($"parked window {(evt == EVENT_SYSTEM_FOREGROUND ? "activated" : "minimized")}: unparking");
+        var root = RootWindow(hwnd);
+        var h = parked.ContainsKey(hwnd) ? hwnd : root;
+        if (evt == EVENT_SYSTEM_MINIMIZESTART)
+        {
+            minimizing = root;
+            minimizeTime = time;
+            if (Unpark(h)) Log.Write("parked window minimized: unparked");
+            return;
+        }
+
+        if (root == foreground) return;
+        var previous = foreground;
+        var previousMonitor = foregroundMonitor;
+        bool wasShell = foregroundIsShell;
+        bool wasMinimizing = previous == minimizing && unchecked(time - minimizeTime) <= 1500;
+        minimizing = IntPtr.Zero;
+        TrackForeground(root);
+        if (!parked.TryGetValue(h, out var spot) || RootWindow(GetForegroundWindow()) != root) return;
+
+        // Closing or minimizing a desktop window can make Windows choose the parked app next in z-order.
+        // Keep that app parked and give focus back to the desktop on the original monitor.
+        if (previous != IntPtr.Zero && !wasShell &&
+            (wasMinimizing || !IsWindow(previous) || !IsWindowVisible(previous) || IsIconic(previous)))
+        {
+            string device = previousMonitor == IntPtr.Zero ? spot.Monitor : WindowTracker.GetMonitor(previousMonitor).Device;
+            var next = tracker.TopWindowOn(device, candidate => !RunsElevated(candidate));
+            SpaceSwitcher.Focus(next != IntPtr.Zero ? next : GetShellWindow());
+            Log.Write($"parked window kept off-screen after close/minimize on {device}");
+            return;
+        }
+
+        Log.Write("parked window activated: unparking");
         Unpark(h);
+    }
+
+    static IntPtr RootWindow(IntPtr h)
+    {
+        var root = h == IntPtr.Zero ? IntPtr.Zero : GetAncestor(h, GA_ROOT);
+        return root != IntPtr.Zero ? root : h;
+    }
+
+    void TrackForeground(IntPtr root)
+    {
+        foreground = root;
+        foregroundMonitor = root == IntPtr.Zero ? IntPtr.Zero : MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+        foregroundIsShell = root != IntPtr.Zero && WindowTracker.IsShellWindow(root);
     }
 
     void Save()

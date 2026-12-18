@@ -26,6 +26,15 @@ jobs:
       - name: Publish single-file exe
         run: dotnet publish SpaceSwipe.csproj -c Release -r ${{ matrix.rid }} -o out
 
+      - name: Test closing and minimizing desktop windows
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $report = 'desktop-focus-test.txt'
+          $test = Start-Process out/SpaceSwipe.exe -ArgumentList '--desktop-focus-test', $report -Wait -PassThru
+          Get-Content $report
+          exit $test.ExitCode
+
       - name: Name the artifact
         shell: pwsh
         run: |
